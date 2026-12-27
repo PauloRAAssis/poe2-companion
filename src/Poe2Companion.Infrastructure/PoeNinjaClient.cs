@@ -42,10 +42,15 @@ public class PoeNinjaClient(HttpClient http, NinjaCache cache) : IMarketSource
         var primary = core.GetProperty("primary").GetString()!;
 
         var names = new Dictionary<string, string>();
+        var icons = new Dictionary<string, string>();
         foreach (var parent in new[] { core, root })
             if (parent.TryGetProperty("items", out var items))
                 foreach (var i in items.EnumerateArray())
-                    names[i.GetProperty("id").ToString()] = i.GetProperty("name").GetString()!;
+                {
+                    var key = i.GetProperty("id").ToString();
+                    names[key] = i.GetProperty("name").GetString()!;
+                    if (Icon(i) is { } url) icons[key] = url;
+                }
 
         var quotes = new List<CurrencyQuote>();
         foreach (var line in root.GetProperty("lines").EnumerateArray())
@@ -54,12 +59,22 @@ public class PoeNinjaClient(HttpClient http, NinjaCache cache) : IMarketSource
             var value = Number(line, "primaryValue");
             if (value is null) continue;
             var change = line.TryGetProperty("sparkline", out var s) ? Number(s, "totalChange") : null;
-            quotes.Add(new(id, names.GetValueOrDefault(id, id), value.Value, Number(line, "volumePrimaryValue"), change));
+            quotes.Add(new(id, names.GetValueOrDefault(id, id), value.Value, Number(line, "volumePrimaryValue"), change, icons.GetValueOrDefault(id)));
         }
         if (category == "Currency" && quotes.All(q => q.Id != primary))
-            quotes.Insert(0, new(primary, names.GetValueOrDefault(primary, primary), 1m, null, null));
+            quotes.Insert(0, new(primary, names.GetValueOrDefault(primary, primary), 1m, null, null, icons.GetValueOrDefault(primary)));
 
         return new(league, category, primary, at, quotes);
+    }
+
+    // Relative artwork paths are served by GGG's CDN, not by poe.ninja.
+    static string? Icon(JsonElement item)
+    {
+        foreach (var field in new[] { "image", "icon" })
+            if (item.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String
+                && v.GetString() is { Length: > 0 } path)
+                return path.StartsWith('/') ? "https://web.poecdn.com" + path : path;
+        return null;
     }
 
     static decimal? Number(JsonElement e, string name) =>

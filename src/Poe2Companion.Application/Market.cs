@@ -1,7 +1,7 @@
 using Poe2Companion.Domain;
 namespace Poe2Companion.Application;
 
-public record CurrencyQuote(string Id, string Name, decimal Value, decimal? Volume, decimal? ChangePercent);
+public record CurrencyQuote(string Id, string Name, decimal Value, decimal? Volume, decimal? ChangePercent, string? Icon = null);
 public record MarketOverview(string League, string Category, string PrimaryCurrency,
     DateTimeOffset FetchedAt, IReadOnlyList<CurrencyQuote> Quotes);
 

@@ -40,6 +40,14 @@ public class PoeNinjaClientTests
     }
 
     [Fact]
+    public async Task CompletesRelativeIconPath()
+    {
+        var body = Sample.Replace("\"name\":\"Item X\"", "\"name\":\"Item X\",\"image\":\"/a.png\"");
+        var data = await Client(body).GetOverviewAsync("L", "Currency", default);
+        Assert.Equal("https://web.poecdn.com/a.png", data.Quotes.Single(q => q.Id == "x").Icon);
+    }
+
+    [Fact]
     public async Task FailsWhenFormatChanges() =>
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             Client("""{"core":{"primary":"divine"}}""").GetOverviewAsync("L", "Currency", default));

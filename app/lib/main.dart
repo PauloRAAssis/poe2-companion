@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'splash.dart';
 
 const apiBase = String.fromEnvironment('API_URL', defaultValue: 'http://localhost:5080');
 
@@ -23,15 +24,24 @@ const categories = {
 };
 
 const units = ['Exalted Orb', 'Divine Orb'];
-const pinned = ['Divine Orb', 'Exalted Orb', 'Chaos Orb'];
+const pinned = ['Divine Orb', 'Exalted Orb', 'Chaos Orb', 'Vaal Orb'];
+
+const background = Color(0xFF14110F);
+const surface = Color(0xFF1E1915);
+const bronze = Color(0xFF5C4A33);
+const gold = Color(0xFFE3B873);
+const amber = Color(0xFFF2A93B);
+const up = Color(0xFF45C46B);
+const down = Color(0xFFE5534B);
 
 void main() => runApp(MaterialApp(
       title: 'PoE2 Companion',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF3E8E7E), brightness: Brightness.dark)),
-      home: const Dashboard(),
+        colorScheme: ColorScheme.fromSeed(seedColor: amber, brightness: Brightness.dark, surface: surface),
+        scaffoldBackgroundColor: background,
+      ),
+      home: const Splash(next: Dashboard()),
     ));
 
 Future<dynamic> api(String path, [Map<String, String>? query]) async {
@@ -41,11 +51,19 @@ Future<dynamic> api(String path, [Map<String, String>? query]) async {
   return jsonDecode(utf8.decode(res.bodyBytes));
 }
 
+/// Brazilian number format: 3.730 and 0,50.
 String format(double v) {
-  if (v >= 100) return v.toStringAsFixed(0);
-  if (v >= 1) return v.toStringAsFixed(2);
-  return v.toStringAsPrecision(3);
+  final text = v >= 100
+      ? v.toStringAsFixed(0)
+      : v >= 0.1 || v == 0
+          ? v.toStringAsFixed(2)
+          : v.toStringAsPrecision(2);
+  final parts = text.split('.');
+  final whole = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+  return parts.length > 1 ? '$whole,${parts[1]}' : whole;
 }
+
+String short(String unit) => unit.replaceAll(' Orb', '');
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
@@ -91,10 +109,10 @@ class _DashboardState extends State<Dashboard> {
       currencies = base['quotes'];
       quotes = data['quotes'];
       sameBase = base['primaryCurrency'] == data['primaryCurrency'];
-      updated = DateTime.parse(data['fetchedAt']).toLocal().toString().substring(0, 16);
-      if (!quotes.any((q) => q['id'] == from)) from = quotes.firstOrNull?['id'];
+      updated = DateTime.parse(data['fetchedAt']).toLocal().toString().substring(11, 16);
+      if (!quotes.any((q) => q['id'] == from)) from = (byName(quotes, 'Divine Orb') ?? quotes.firstOrNull)?['id'];
       if (!currencies.any((q) => q['id'] == to)) {
-        to = (byName('Exalted Orb') ?? currencies.firstOrNull)?['id'];
+        to = (byName(currencies, 'Exalted Orb') ?? currencies.firstOrNull)?['id'];
       }
     } catch (e) {
       error = 'Não foi possível carregar as cotações. Verifique se a API está rodando.\n$e';
@@ -103,113 +121,183 @@ class _DashboardState extends State<Dashboard> {
     if (mounted) setState(() => loading = false);
   }
 
-  dynamic byName(String name) => currencies.where((q) => q['name'] == name).firstOrNull;
-
+  dynamic byName(List list, String name) => list.where((q) => q['name'] == name).firstOrNull;
+  dynamic byId(List list, String? id) => list.where((q) => q['id'] == id).firstOrNull;
   double value(dynamic q) => (q['value'] as num).toDouble();
 
-  /// Price in the chosen unit, or null when it cannot be compared.
   double? price(dynamic q) {
-    final u = byName(unit);
+    final u = byName(currencies, unit);
     if (!sameBase || u == null || value(u) <= 0) return null;
     return value(q) / value(u);
   }
 
-  Widget picker(String? selected, List items, ValueChanged<String?> onChanged) =>
+  Widget icon(dynamic q) {
+    const fallback = Icon(Icons.circle_outlined, size: 24, color: bronze);
+    final url = q['icon'] as String?;
+    if (url == null) return fallback;
+    return Image.network(url, width: 24, height: 24, errorBuilder: (_, __, ___) => fallback);
+  }
+
+  Widget picker(String? selected, Map<String, String> items, ValueChanged<String> onChanged) =>
       DropdownButton<String>(
         value: selected,
-        items: [for (final i in items) DropdownMenuItem(value: i['id'] as String, child: Text(i['name']))],
-        onChanged: onChanged,
+        isExpanded: true,
+        isDense: true,
+        underline: const SizedBox(),
+        items: [
+          for (final i in items.entries)
+            DropdownMenuItem(value: i.key, child: Text(i.value, overflow: TextOverflow.ellipsis))
+        ],
+        onChanged: loading ? null : (v) => onChanged(v!),
       );
 
-  Widget simplePicker(String selected, Map<String, String> items, ValueChanged<String> onChanged) =>
-      DropdownButton<String>(
-        value: selected,
-        items: [for (final i in items.entries) DropdownMenuItem(value: i.key, child: Text(i.value))],
-        onChanged: (v) => onChanged(v!),
+  Widget section(Widget child) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: bronze))),
+        child: child,
       );
 
-  Widget converter() {
-    final a = quotes.where((q) => q['id'] == from).firstOrNull;
-    final b = currencies.where((q) => q['id'] == to).firstOrNull;
-    final amount = double.tryParse(amountField.text.replaceAll(',', '.'));
-    final ok = sameBase && a != null && b != null && amount != null && value(b) > 0;
-    return Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      SizedBox(
-          width: 120,
-          child: TextField(
-            controller: amountField,
-            decoration: const InputDecoration(labelText: 'Quantidade'),
-            onChanged: (_) => setState(() {}),
-          )),
-      picker(from, quotes, (v) => setState(() => from = v)),
-      const Text('vale'),
-      Text(ok ? format(amount * value(a) / value(b)) : 'indisponível',
-          style: Theme.of(context).textTheme.headlineSmall),
-      picker(to, currencies, (v) => setState(() => to = v)),
+  Widget header() {
+    final online = !loading && error == null;
+    return Row(children: [
+      const Expanded(
+          child: Text('PoE2 Companion',
+              style: TextStyle(fontFamily: 'Georgia', fontSize: 22, color: gold))),
+      Icon(Icons.circle, size: 10, color: loading ? amber : online ? up : down),
+      const SizedBox(width: 6),
+      Text(loading ? 'Carregando' : online ? 'Online $updated' : 'Offline'),
+      IconButton(tooltip: 'Atualizar', onPressed: loading ? null : load, icon: const Icon(Icons.refresh)),
     ]);
   }
 
-  List visible() {
-    final term = searchField.text.trim().toLowerCase();
-    final list = quotes.where((q) => (q['name'] as String).toLowerCase().contains(term));
-    return [
-      for (final name in pinned) ...list.where((q) => q['name'] == name),
-      ...list.where((q) => !pinned.contains(q['name'])),
-    ];
-  }
+  Widget filters() => Row(children: [
+        Expanded(
+            child: picker(category, categories, (v) {
+          category = v;
+          searchField.clear();
+          load();
+        })),
+        const SizedBox(width: 8),
+        Expanded(
+            child: picker(unit, {for (final u in units) u: 'Em ${short(u)}'},
+                (v) => setState(() => unit = v))),
+        const SizedBox(width: 8),
+        Expanded(
+            flex: 2,
+            child: picker(league, {for (final l in leagues) l['id'] as String: l['name'] as String}, (v) {
+              league = v;
+              load();
+            })),
+      ]);
 
   Widget row(dynamic q) {
     final p = price(q);
-    final change = q['changePercent'];
-    return ListTile(
-      title: Text(q['name']),
-      subtitle: change == null ? null : Text('Variação: $change%'),
-      trailing: Text(p == null ? 'indisponível' : '${format(p)} $unit',
-          style: Theme.of(context).textTheme.titleMedium),
+    final change = (q['changePercent'] as num?)?.toDouble();
+    final color = change == null || change == 0 ? Colors.grey : change > 0 ? up : down;
+    return InkWell(
+      onTap: () => setState(() => from = q['id']),
+      child: Container(
+        color: q['id'] == from ? surface : null,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(children: [
+          icon(q),
+          const SizedBox(width: 10),
+          Expanded(child: Text(q['name'], overflow: TextOverflow.ellipsis)),
+          Text(p == null ? '-' : '${format(p)} ${unit == 'Exalted Orb' ? 'EX' : 'DIV'}'),
+          SizedBox(
+              width: 84,
+              child: Text(
+                  change == null ? '' : '${change > 0 ? '+' : ''}${change.toStringAsFixed(1).replaceAll('.', ',')}%',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: color))),
+          SizedBox(
+              width: 20,
+              child: change == null || change == 0
+                  ? null
+                  : Icon(change > 0 ? Icons.arrow_drop_up : Icons.arrow_drop_down, color: color, size: 20)),
+        ]),
+      ),
     );
   }
 
-  Widget content() {
+  Widget market() {
     if (loading) return const Center(child: CircularProgressIndicator());
     if (error != null || quotes.isEmpty) {
       return Center(child: Text(error ?? 'Sem cotações nesta categoria.'));
     }
-    final list = visible();
+    final term = searchField.text.trim().toLowerCase();
+    final found = quotes.where((q) => (q['name'] as String).toLowerCase().contains(term));
+    final list = [
+      for (final name in pinned) ...found.where((q) => q['name'] == name),
+      ...found.where((q) => !pinned.contains(q['name'])),
+    ];
+    return ListView.builder(itemCount: list.length, itemBuilder: (_, i) => row(list[i]));
+  }
+
+  Widget converter() {
+    final a = byId(quotes, from);
+    final b = byId(currencies, to);
+    final amount = double.tryParse(amountField.text.replaceAll(',', '.'));
+    final ok = sameBase && a != null && b != null && amount != null && value(b) > 0;
+    final canSwap = byId(currencies, from) != null && byId(quotes, to) != null;
+    Map<String, String> options(List list) => {for (final q in list) q['id'] as String: q['name'] as String};
     return Column(children: [
-      Padding(padding: const EdgeInsets.all(16), child: converter()),
-      Text('Fonte: poe.ninja. Consultado em $updated.'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: TextField(
-          controller: searchField,
-          decoration: const InputDecoration(labelText: 'Buscar por nome', prefixIcon: Icon(Icons.search)),
-          onChanged: (_) => setState(() {}),
+      Row(children: [
+        SizedBox(
+            width: 64,
+            child: TextField(
+              controller: amountField,
+              decoration: const InputDecoration(isDense: true, labelText: 'Qtd.'),
+              onChanged: (_) => setState(() {}),
+            )),
+        const SizedBox(width: 12),
+        Expanded(child: picker(a?['id'], options(quotes), (v) => setState(() => from = v))),
+        IconButton(
+          tooltip: 'Inverter moedas',
+          icon: const Icon(Icons.swap_vert),
+          onPressed: canSwap
+              ? () => setState(() {
+                    final old = from;
+                    from = to;
+                    to = old;
+                  })
+              : null,
         ),
-      ),
-      Expanded(child: ListView.builder(itemCount: list.length, itemBuilder: (_, i) => row(list[i]))),
+      ]),
+      Row(children: [
+        Expanded(
+            child: Text(ok ? format(amount * value(a) / value(b)) : 'indisponível',
+                style: const TextStyle(fontSize: 26, color: amber, fontWeight: FontWeight.w600))),
+        SizedBox(width: 220, child: picker(b?['id'], options(currencies), (v) => setState(() => to = v))),
+      ]),
     ]);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('PoE2 Companion'), actions: [
-          simplePicker(category, categories, (v) {
-            if (loading) return;
-            category = v;
-            searchField.clear();
-            load();
-          }),
-          const SizedBox(width: 16),
-          simplePicker(unit, {for (final u in units) u: 'Preços em $u'}, (v) => setState(() => unit = v)),
-          const SizedBox(width: 16),
-          if (leagues.isNotEmpty)
-            picker(league, leagues, (v) {
-              if (loading) return;
-              league = v;
-              load();
-            }),
-          IconButton(tooltip: 'Atualizar', onPressed: loading ? null : load, icon: const Icon(Icons.refresh)),
-        ]),
-        body: content(),
+        body: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            margin: const EdgeInsets.all(8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(border: Border.all(color: bronze), borderRadius: BorderRadius.circular(6)),
+            child: Column(children: [
+              header(),
+              section(filters()),
+              TextField(
+                controller: searchField,
+                decoration: const InputDecoration(isDense: true, hintText: 'Buscar por nome', prefixIcon: Icon(Icons.search)),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 6),
+              Expanded(child: market()),
+              if (!loading && error == null && quotes.isNotEmpty) section(converter()),
+              section(const Text('Gráfico de histórico: chega na Fase 2.',
+                  style: TextStyle(color: Colors.grey))),
+              const Text('Fonte: poe.ninja', style: TextStyle(fontSize: 11, color: Colors.grey)),
+            ]),
+          ),
+        ),
       );
 }
