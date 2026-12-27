@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Poe2Companion.Api/Poe2Companion.Api.csproj" />
+    <Project Path="src/Poe2Companion.Application/Poe2Companion.Application.csproj" />
+    <Project Path="src/Poe2Companion.Domain/Poe2Companion.Domain.csproj" />
+    <Project Path="src/Poe2Companion.Infrastructure/Poe2Companion.Infrastructure.csproj" />
+    <Project Path="src/Poe2Companion.Worker/Poe2Companion.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Poe2Companion.Tests/Poe2Companion.Tests.csproj" />
+  </Folder>
+</Solution>
